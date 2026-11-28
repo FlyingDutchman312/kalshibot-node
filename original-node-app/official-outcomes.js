@@ -1,6 +1,6 @@
 /** Phase 3.3: PUBLIC read-only Kalshi settlement verification; NO orders/account access. */
 'use strict';
-module.exports = function createOfficialOutcomes({axios,io,supabaseUrl,supabaseKey,seriesTicker='KXBTC15M'}) {
+module.exports = function createOfficialOutcomes({axios,io,kalshiReads=axios,supabaseUrl,supabaseKey,seriesTicker='KXBTC15M'}) {
   const root=(supabaseUrl||'').trim().replace(/\/+$/,'');
   const secret=(supabaseKey||'').trim();
   const configured=Boolean(root&&secret);
@@ -38,10 +38,10 @@ module.exports = function createOfficialOutcomes({axios,io,supabaseUrl,supabaseK
   }
   async function getMarket(ticker){
     const url=BASE+'/markets/'+encodeURIComponent(ticker);
-    try{return (await axios.get(url,{timeout:10000,headers:{'User-Agent':'KalshibotResearchReadOnly/1.0','Accept':'application/json'}})).data?.market;}
+    try{return (await kalshiReads.get(url,{timeout:10000,headers:{'User-Agent':'KalshibotResearchReadOnly/1.0','Accept':'application/json'}})).data?.market;}
     catch(e){if(e.response?.status!==404)throw e;}
     // Markets older than the public/historical cutoff may be available via historical list.
-    try{return (await axios.get(BASE+'/historical/markets/'+encodeURIComponent(ticker),{timeout:10000})).data?.market||null;}catch(e){if(e.response?.status===404)return null;throw e;}
+    try{return (await kalshiReads.get(BASE+'/historical/markets/'+encodeURIComponent(ticker),{timeout:10000})).data?.market||null;}catch(e){if(e.response?.status===404)return null;throw e;}
   }
   async function load(){if(!configured)return;
     try{for(let offset=0;;offset+=500){
@@ -78,7 +78,7 @@ module.exports = function createOfficialOutcomes({axios,io,supabaseUrl,supabaseK
           source:o.source,verified_at:o.verified_at,updated_at:o.updated_at,
           mapping_verified:o.mappingVerified,mapping_version:MAPPING_VERSION,mapping_verified_at:new Date().toISOString()};
         writes.push({dbRow,o});
-      }catch(e){diagnostics.errors++;status.lastError='Kalshi lookup HTTP '+(e.response?.status||'network');if(e.response?.status===429)break;}}
+      }catch(e){if(e.code==='KALSHI_DEFERRED'){lastAttempt.delete(ticker);break;}diagnostics.errors++;status.lastError='Kalshi lookup HTTP '+(e.response?.status||'network');if(e.response?.status===429)break;}}
       if(writes.length){await db('POST','kalshibot_official_outcomes','?on_conflict=ticker',writes.map(x=>x.dbRow));
         for(const {dbRow,o} of writes){outcomes.set(o.ticker,{...dbRow,mappingVerified:o.mappingVerified,title:o.title});diagnostics.recovered++;}}
       status.state='ready';status.lastSyncedAt=new Date().toISOString();

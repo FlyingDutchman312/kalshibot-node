@@ -20,6 +20,7 @@ function broadcast(event, make, interval=60000) {
 const PORT = Number(process.env.PORT) || 3333;
 const SERIES_TICKER = process.env.SERIES_TICKER || 'KXBTC15M';
 const KALSHI_BASE = 'https://external-api.kalshi.com/trade-api/v2';
+const kalshiReads=require('./kalshi-read-guard').createReadGuard({axios});
 const headers = { 'User-Agent': 'KalshibotReadOnly/1.0', 'Accept': 'application/json' };
 let btc = null;
 let btcSource = null;
@@ -33,7 +34,7 @@ const checkpointMonitor = require('./checkpoint-monitor')({axios, io,
   getSignal:()=>computePaperSignal(),getMarketTime:()=>marketTime,
   supabaseUrl:process.env.KALSHIBOT_SUPABASE_URL,
   supabaseKey:process.env.KALSHIBOT_SUPABASE_SERVICE_KEY});
-const officialOutcomes = require('./official-outcomes')({axios,io,
+const officialOutcomes = require('./official-outcomes')({axios,io,kalshiReads,
   supabaseUrl:process.env.KALSHIBOT_SUPABASE_URL,
   supabaseKey:process.env.KALSHIBOT_SUPABASE_SERVICE_KEY,
   seriesTicker:SERIES_TICKER});
@@ -191,7 +192,8 @@ function paperSummary(){
 app.use('/api/demo', express.json({limit:'2kb'}));
 app.all('/api/demo', (_req,res)=>res.status(403).json({mode:'paper-only',enabled:false,productionOrders:false,message:'Demo disabled in research-only bandwidth build'}));
 app.use(express.static(path.join(__dirname, 'public')));
-app.get('/api/health', (_req,res) => res.json({status:'ok',researchPhase:'3.6.3', uptime:process.uptime(),botRunning:false, mode:'research-with-optional-demo',productionTradingEnabled:false,demoConfigured:false,demoEnabled:false,btcUpdatedAt:btcTime,marketsUpdatedAt:marketTime}));
+app.get('/api/health', (_req,res) => res.json({status:'ok',researchPhase:'3.6.4',kalshiReads:kalshiReads.summary(), uptime:process.uptime(),botRunning:false, mode:'research-with-optional-demo',productionTradingEnabled:false,demoConfigured:false,demoEnabled:false,btcUpdatedAt:btcTime,marketsUpdatedAt:marketTime}));
+app.get('/api/quote-reliability', async (_req,res)=>{const r=await researchQuality.performance();res.json({status:r.status,tradingEnabled:false,kalshiReads:kalshiReads.summary(),live:checkpointMonitor.summary().quoteCoverage,pricing:r.shadow?.pricing||null,marketCoverage:r.marketCoverage||null,rowCapacity:r.rowCapacity||null});});
 app.get('/api/research-health', async (_req,res)=>{
   try{res.set('Cache-Control','no-store').json(await researchHealth.get());}
   catch(_err){res.status(503).json({status:'unavailable',tradingEnabled:false});}
@@ -262,16 +264,12 @@ async function getBTC() {
     console.error('[ReadOnly BTC]',err.message);
   } finally {busyBTC=false;}
 }
-function centsField(m,name) {
-  const inCents=m[name]==null?null:getNumber(m[name]);
-  if(inCents!==null) return inCents/100;
-  return m[name+'_dollars']==null?null:getNumber(m[name+'_dollars']);
-}
+function centsField(m,name) {return require('./quote-diagnostics').normalizePrice(m,name);}
 async function getKalshi() {
   if(busyKalshi) return;
   busyKalshi=true;
   try {
-    const resp=await axios.get(KALSHI_BASE+'/markets',{params:{series_ticker:SERIES_TICKER,status:'open',limit:100},timeout:10000,headers});
+    const resp=await kalshiReads.get(KALSHI_BASE+'/markets',{params:{series_ticker:SERIES_TICKER,status:'open',limit:100},timeout:10000,headers});
     const now=Date.now();
     markets=(resp.data?.markets||[]).filter(m=>m.close_time && Date.parse(m.close_time)>now).map(m=>{
       const closeTime=Date.parse(m.close_time);
@@ -305,7 +303,7 @@ server.listen(PORT,async()=>{
   getBTC();getKalshi();
   // Research-only: demo reconciliation and execution are intentionally not scheduled.
   setInterval(getBTC,15000);
-  setInterval(getKalshi,30000);
+  setInterval(getKalshi,20000);
   officialOutcomes.cycle().catch(err=>console.error('[OfficialOutcomes]',err.message));
   setInterval(()=>officialOutcomes.cycle().catch(err=>console.error('[OfficialOutcomes]',err.message)),300000);
   setInterval(()=>{updatePaperJournal();flushPaperWrites().catch(()=>{});broadcast('paper:journal',paperSummary);},15000);
