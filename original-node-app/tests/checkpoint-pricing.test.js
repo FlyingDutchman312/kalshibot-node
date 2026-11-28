@@ -22,7 +22,8 @@ function setup(t,{age=1000,legacy=false}={}) {
 test('deployed recorder persists a copy of the checkpoint bid/ask snapshot',async t=>{
   const {monitor,market,writes}=setup(t);monitor.tick();market.yesAsk=.9;await monitor.flush();
   const row=writes[0].payload;assert.equal(row.quote.yesAsk,.7);assert.equal(row.quote.noAsk,.4);
-  assert.equal(row.quoteCaptureVersion,'3.6.2');assert.equal(row.quoteStatus,'RECORDED');
+  assert.equal(row.quoteCaptureVersion,'3.6.4');assert.equal(row.quoteStatus,'RECORDED');
+  assert.equal(row.quoteReason,'RECORDED');assert.equal(row.quoteAgeMs,1000);
   assert.equal(monitor.summary().quoteCoverage.recorded,1);
   const report=compare([{ticker:row.ticker,minute:3,action:row.action,captured:true,
     scheduled:Date.parse(row.scheduledAt),observed:Date.parse(row.observedAt),close:row.closeTime,
@@ -47,6 +48,7 @@ test('stale, future, crossed or absent quotes stay unpriced',async t=>{
   const {monitor,writes}=setup(t,{age:30001});monitor.tick();await monitor.flush();
   assert.equal(writes[0].payload.quote,null);
   assert.equal(writes[0].payload.quoteStatus,'MISSING_STALE_OR_INVALID');
+  assert.equal(writes[0].payload.quoteReason,'STALE_TIMESTAMP');assert.equal(writes[0].payload.quoteAgeMs,30001);
   const at=new Date(start).toISOString();
   const q={yesBid:.6,yesAsk:.7,noBid:.3,noAsk:.4};
   assert.equal(quote(q,new Date(start+1).toISOString(),start),null);
