@@ -9,7 +9,7 @@ module.exports = function createResearchQuality({axios,officialOutcomes,supabase
   const startString=String(forwardStartUtc||'').trim();
   const forwardStart=startString && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z$/.test(startString) ? Date.parse(startString):NaN;
   const forwardConfigured=Number.isFinite(forwardStart);
-  const MINUTES=[3,5,7,9,11], LIMIT=5000, PAGE=500;
+  const MINUTES=[3,5,7,9,11], LIMIT=10000, PAGE=500;
   let cached=null,lastRun=0, inflight=null;
   function endpoint(){
     const u=new URL(root);
@@ -51,7 +51,7 @@ module.exports = function createResearchQuality({axios,officialOutcomes,supabase
     // An otherwise valid observation can be unfinished, not invalid.
     const pending=reasons.length===0&&close>now;
     return {ticker,minute,close,observed,scheduled,action,reason:String(p.reasonCode||''),
-      quote:p.quote, captured:reasons.length===0&&p.observedAt!=null&&p.reasonCode!=='MISSED_CHECKPOINT',
+      quote:p.quote,quoteReason:p.quoteReason,quoteVersion:p.quoteCaptureVersion, captured:reasons.length===0&&p.observedAt!=null&&p.reasonCode!=='MISSED_CHECKPOINT',
       problems:reasons,pending};
   }
   async function calculate(){
@@ -83,9 +83,9 @@ module.exports = function createResearchQuality({axios,officialOutcomes,supabase
     const prospective=MINUTES.map(minute=>({minute,...stats(forward.filter(r=>r.minute===minute))}));
     const qualifications=prospective.map(s=>({minute:s.minute,gradedMarkets:s.distinctGradedMarkets,
       minimumGradedMarkets:100,lowerBoundPct:s.wilson95.lower,
-      status:!forwardConfigured?'FORWARD_START_NOT_CONFIGURED':s.distinctGradedMarkets<100?'INSUFFICIENT_FORWARD_MARKETS':s.wilson95.lower==null||s.wilson95.lower<=50?'INSUFFICIENT_EVIDENCE':'RESEARCH_THRESHOLD_MET',
+      status:truncated?'INCOMPLETE_ROW_CAP':!forwardConfigured?'FORWARD_START_NOT_CONFIGURED':s.distinctGradedMarkets<100?'INSUFFICIENT_FORWARD_MARKETS':s.wilson95.lower==null||s.wilson95.lower<=50?'INSUFFICIENT_EVIDENCE':'RESEARCH_THRESHOLD_MET',
       tradingApproved:false}));
-    return {...base,allRowsRead:raw.length,validClosedRows:valid.length,pendingMarketRows:pending.length,
+    return {...base,rowCapacity:{used:raw.length,limit:LIMIT,warning:raw.length>=LIMIT*.8,truncated},marketCoverage:require('./market-coverage').audit(valid,shadowStartUtc,now,truncated),allRowsRead:raw.length,validClosedRows:valid.length,pendingMarketRows:pending.length,
       invalidRows:invalid.length,invalidReasonCounts:reasonCounts,invalidExamples:invalid.slice(0,20),
       pendingExamples:pending.slice(0,10),truncatedAtRowCap:truncated,
       shadow:require('./checkpoint-shadow').compare(valid,shadowStartUtc,truncated),historical,historicalOnly,checkpointAudit:{expectedForwardRows:new Set(forward.map(r=>r.ticker)).size*MINUTES.length,absentOrExcludedForwardRows:new Set(forward.map(r=>r.ticker)).size*MINUTES.length-forward.length},forward:{markets:new Set(forward.map(r=>r.ticker)).size,rows:forward.length,checkpoints:prospective},daily,

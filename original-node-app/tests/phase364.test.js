@@ -1,0 +1,10 @@
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict');
+const {normalizePrice,inspectQuote,coverage}=require('../quote-diagnostics');
+const {createReadGuard}=require('../kalshi-read-guard');
+const {audit}=require('../market-coverage');
+test('decimal prices preferred and blank values rejected',()=>{assert.equal(normalizePrice({yes_bid:20,yes_bid_dollars:'0.205'},'yes_bid'),.205);assert.equal(normalizePrice({yes_bid:''},'yes_bid'),null);});
+test('quote reasons distinguish stale, missing and crossed',()=>{const now=100000,at=new Date(now).toISOString(),m={yesBid:.4,yesAsk:.5,noBid:.5,noAsk:.6};assert.equal(inspectQuote(m,at,now).reason,'RECORDED');assert.equal(inspectQuote(m,at,now+30001).reason,'STALE_TIMESTAMP');assert.equal(inspectQuote({...m,noAsk:null},at,now).reason,'MISSING_noAsk');assert.equal(inspectQuote({...m,yesBid:.6},at,now).reason,'CROSSED_BOOK');});
+test('legacy unknown and new reasons separated',()=>{const x=coverage([{minute:3,observed:1000},{minute:5,observed:1000,quoteReason:'STALE_TIMESTAMP',quoteVersion:'3.6.4'}]);assert.equal(x.reasons.LEGACY_UNKNOWN,1);assert.equal(x.versions['3.6.4'].missing,1);});
+test('shared guard observes Retry-After and blocks nonmarket paths',async()=>{let t=100000,calls=0;const g=createReadGuard({now:()=>t,sleep:async ms=>{t+=ms;},axios:{get:async()=>{calls++;if(calls===1)throw Object.assign(Error('429'),{response:{status:429,headers:{'retry-after':'60'}}});return {data:{}};}}});const url='https://external-api.kalshi.com/trade-api/v2/markets';await assert.rejects(g.get(url));await assert.rejects(g.get(url),{code:'KALSHI_DEFERRED'});assert.equal(calls,1);t+=60000;await g.get(url);assert.equal(calls,2);await assert.rejects(g.get(url.replace('markets','portfolio/orders')));assert.equal(g.summary().rateLimited,1);});
+test('clock coverage is estimated, excludes open and marks truncation',()=>{const start='2026-11-27T00:00:00.000Z',t=Date.parse(start);const x=audit([{captured:true,scheduled:t+180000,observed:t+180000,close:t+900000}],start,t+1800000,true);assert.equal(x.expectedClockSlots,2);assert.equal(x.coveragePct,50);assert.equal(x.status,'partial');});

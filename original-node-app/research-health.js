@@ -8,7 +8,7 @@ function ageSeconds(at,now){const t=Date.parse(at);return Number.isFinite(t)&&t<
 function buildLocal(snapshot,now){
   const {btcAt,marketsAt,errors={},checkpoints={},official={}}=snapshot;
   const btcAge=ageSeconds(btcAt,now),marketAge=ageSeconds(marketsAt,now);
-  const quotes=(checkpoints.journal||[]).filter(r=>r.quoteCaptureVersion==='3.6.2');
+  const quotes=(checkpoints.journal||[]).filter(r=>['3.6.2','3.6.4'].includes(r.quoteCaptureVersion));
   const checkpointPersistence=checkpoints.persistence||{},settlementPersistence=official.persistence||{};
   const issues=[];
   if(btcAge===null||btcAge>30)issues.push('BTC spot missing or older than 30s');

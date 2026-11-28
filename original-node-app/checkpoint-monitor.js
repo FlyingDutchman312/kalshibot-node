@@ -2,7 +2,7 @@
  * No account credentials, orders, trading endpoints, or artificial backfills.
  */
 'use strict';
-const {quote}=require('./checkpoint-shadow');
+const {inspectQuote}=require('./quote-diagnostics');
 module.exports = function createCheckpointMonitor({axios,io,getMarkets,getBTC,getSignal,getMarketTime,supabaseUrl,supabaseKey}) {
   const minutes=[3,5,7,9,11], rows=new Map(), pending=new Map();
   const state={configured:Boolean(supabaseUrl&&supabaseKey),status:'unconfigured',lastError:null,lastSync:null};
@@ -71,11 +71,12 @@ module.exports = function createCheckpointMonitor({axios,io,getMarkets,getBTC,ge
         const reasonCode=fresh?signal.intent.reasonCode:'STALE_BTC_PRICE';
         // Capture the contemporaneous market snapshot once. Never repair an old
         // checkpoint using a later quote or today's market prices.
-        const checkpointQuote=quote(market,getMarketTime?.(),now);
+        const inspected=inspectQuote(market,getMarketTime?.(),now);
+        const checkpointQuote=inspected.quote;
         add({ticker:market.ticker,checkpointMinute:minute,scheduledAt:new Date(at).toISOString(),
           observedAt:new Date(now).toISOString(),openTime:start,closeTime:close,action,reasonCode,
-          quote:checkpointQuote,quoteCaptureVersion:'3.6.2',
-          quoteStatus:checkpointQuote?'RECORDED':'MISSING_STALE_OR_INVALID',
+          quote:checkpointQuote,quoteCaptureVersion:'3.6.4',
+          quoteStatus:checkpointQuote?'RECORDED':'MISSING_STALE_OR_INVALID',quoteReason:inspected.reason,quoteAgeMs:inspected.ageMs,
           entrySpot:fresh?btc.price:null,spotSource:fresh?btc.source:null,
           trend:signal.model.trend,spotMovePctAtSignal:signal.model.spotMovePct,
           shortMovePctAtSignal:signal.model.shortMovePct,volatility:signal.model.volatility,
@@ -96,7 +97,7 @@ module.exports = function createCheckpointMonitor({axios,io,getMarkets,getBTC,ge
        proxyAgreementPct:evaluated.length?Math.round(correct/evaluated.length*1000)/10:null};});
     return {mode:'paper-observation-only',storage:state.status==='ready'?'supabase':state.configured?'degraded':'volatile',
       persistence:{...state,pendingWrites:pending.size},source:'public BTC spot proxy; NOT official Kalshi settlement',
-      quoteCaptureVersion:'3.6.2',quoteCoverage:{recorded:all.filter(r=>r.quote).length,missing:all.filter(r=>r.observedAt&&!r.quote).length},checkpointMinutes:minutes,stats,journal:all.slice(0,100)};
+      quoteCaptureVersion:'3.6.4',quoteCoverage:{recorded:all.filter(r=>r.quote).length,missing:all.filter(r=>r.observedAt&&!r.quote).length},checkpointMinutes:minutes,stats,journal:all.slice(0,100)};
   }
   return {load,flush,tick,summary};
 };
