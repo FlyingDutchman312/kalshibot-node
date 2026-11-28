@@ -19,7 +19,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: npm ci
+      - name: Install dependencies using existing Render build method
+        run: npm install --no-audit --no-fund
       - run: npm test
       - run: |
           for f in server.js checkpoint-monitor.js checkpoint-shadow.js official-outcomes.js research-quality.js research-health.js kalshi-read-guard.js quote-diagnostics.js market-coverage.js; do
