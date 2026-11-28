@@ -1,0 +1,37 @@
+name: Phase 3.6.4 regression
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [phase-3.6.4-reliability]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: original-node-app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci
+      - run: npm test
+      - run: |
+          for f in server.js checkpoint-monitor.js checkpoint-shadow.js official-outcomes.js research-quality.js research-health.js kalshi-read-guard.js quote-diagnostics.js market-coverage.js; do
+            node --check "$f"
+          done
+      - name: Verify read-only server safeguards
+        run: |
+          node - <<'JS'
+          const assert = require('node:assert/strict');
+          const s = require('node:fs').readFileSync('server.js','utf8');
+          for (const flag of ['productionTradingEnabled:false','demoConfigured:false','demoEnabled:false','botRunning:false']) assert.ok(s.includes(flag),flag);
+          assert.ok(s.includes("app.all('/api/demo'"));
+          assert.ok(s.includes('status(403)'));
+          assert.ok(!/require\(['"]\.\/kalshi-bot/.test(s));
+          JS
