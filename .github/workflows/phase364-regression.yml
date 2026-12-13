@@ -35,4 +35,5 @@ jobs:
           assert.ok(s.includes("app.all('/api/demo'"));
           assert.ok(s.includes('status(403)'));
           assert.ok(!/require\(['"]\.\/kalshi-bot/.test(s));
+          assert.ok(!require('node:fs').existsSync('original-node-app/kalshi-bot.js'),'legacy live-order bot must not return');
           JS

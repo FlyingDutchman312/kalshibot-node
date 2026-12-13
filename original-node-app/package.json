@@ -5,7 +5,6 @@
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
-    "legacy": "node kalshi-bot.js",
     "dev": "node server.js",
     "backtest": "node backtest/backtest.js",
     "test": "node --test tests/*.test.js",
